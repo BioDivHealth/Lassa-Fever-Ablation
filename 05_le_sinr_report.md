@@ -76,7 +76,7 @@ The script does the following:
     natalensis* trapping locations. When at the trapping location *M.
     natalensis* is negative for LASV is negative does the model
     predictions score the probability for presence lower compared to at
-    a location where *M. natalensis is positive for* is the model’s
+    a location where *M. natalensis* is positivefor is the model’s
     probability score higher.
 8.  With this script the raw values of these local and global analysis
     can be extracted as well as the dispersion of the data, including
@@ -121,11 +121,10 @@ master_synthesis %>%
 
 ![](05_le_sinr_report_files/figure-commonmark/unnamed-chunk-4-1.png)
 
-This clearly shows a non-parametric distribution of the worst local
-drop. Spearman’s rank is non-parametric, not assuming normal
-distribution, robust against outliers, therefore appropriate for
-measuring the correlation between worst local drop and cosine
-similarity.
+This clearly shows a non-normal distribution of the worst local drop.
+Spearman’s rank is non-parametric, not assuming normal distribution,
+robust against outliers, therefore appropriate for measuring the
+correlation between worst local drop and cosine similarity.
 
 ## Calculate Spearman’s correlation coefficient
 
@@ -966,7 +965,9 @@ print(p_boxplot)
 
   # Conclusions
 
-  Prompt wording changes LE-SINR’s predicted maps, with effects
-  depending on the word and prompt category. However, changes are
-  generally small, and local evaluation shows weak discrimination
-  between LASV-positive and LASV-negative records.
+  LE-SINR’s predictions are sensitive to prompt wording, with the size
+  and direction of changes varying across words and prompt categories.
+  However, map changes alone do not show that a prompt improves
+  predictive accuracy. In this ArHa sample, baseline predictions show
+  limited discrimination between LASV-positive and LASV-negative
+  trapping records (PR-AUC 0.612; positive-record prevalence 0.702).
