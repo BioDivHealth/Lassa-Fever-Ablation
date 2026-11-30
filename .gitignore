@@ -1,0 +1,28 @@
+# macOS and RStudio local files
+.DS_Store
+.Rproj.user/
+.Rhistory
+.RData
+
+# renv package library is restored from renv.lock
+renv/library/
+renv/staging/
+
+# Large model-generated maps and embeddings
+outputs/
+outputs2/
+
+# Generated analysis data, results, and figures
+data/
+results/
+figures/
+*.knit.md
+
+# Python virtual environments and bytecode
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# SLURM run logs
+ablation_*.log
