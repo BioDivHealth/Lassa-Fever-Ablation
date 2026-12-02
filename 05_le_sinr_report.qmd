@@ -166,8 +166,7 @@ print(master_model_report)
 write_csv(master_model_report, "results/master_reliance_model_report.csv")
 ```
 
-Cosine similarity had a positive, statistically significant association with `worst_local_drop` in this linear model (slope = 0.266, p < 0.001), but the model accounted for about 7.5% of the outcome's variation (adjusted R-squared = 0.073). So, cosine similarity alone is a weak linear predictor of this measure.
-
+Cosine similarity had a positive, statistically significant association with `worst_local_drop` in this linear model (slope = 0.266, p \< 0.001), but the model accounted for about 7.5% of the outcome's variation (adjusted R-squared = 0.073). So, cosine similarity alone is a weak linear predictor of this measure.
 
 ```{r}
 
@@ -221,7 +220,7 @@ print(clean_specificity_test)
 
 Output:
 
-The paired two-sided test returned p < $2.2 \times 10^{-16}$.
+The paired two-sided test returned p \< $2.2 \times 10^{-16}$.
 
 This is evidence that the paired `worst_local_drop` summaries tend to differ between Presence = 1 and Presence = 0 records. It tests a difference in local probability shifts.
 
@@ -369,7 +368,7 @@ print(pr_plot)
 
 ### Model performance on the precision-recall curve
 
-On the 161 ArHa trapping records (representing 110 host records at 83 coordinates), the baseline model has a PR-AUC of **0.612**, below the positive-record prevalence of **0.702**. Because multiple trapping records can share a host or coordinate, these are record-weighted results rather than scores over 161 independent sites. Overall, the predicted probabilities weakly prioritise positive records over negative records: the model does not achieve strong precision while identifying positives.
+The PR-AUC is calculated across 161 ArHa records for *Mastomys natalensis*, with each record contributing once. Some records share a coordinate, so this is a record-level evaluation rather than an evaluation across unique locations. The baseline model has a PR-AUC of **0.612**, below the positive-record prevalence of **0.702**. Overall, the predicted probabilities weakly prioritise positive records over negative records: the model does not achieve strong precision while identifying positives.
 
 The curve shows the trade-off directly. At recall around 0.5, precision is only about 0.6, meaning that many sites flagged positive at that operating point are false positives. Precision improves to roughly 0.7 when recall is high, but that is close to the prevalence reference ( \~70% of the dataset is positive for LASV) rather than a clear separation of positive from negative sites. The fluctuations at low recall also show that predictions for the highest-scored few sites are unstable.
 
@@ -461,9 +460,9 @@ print(p_lollipop)
 ```
 
 - ROC-AUC changes compare each word ablation with the full prompt from its own category.
-- ROC-AUC summarizes a model's ability to rank presence records above absence records across thresholds.
+- ROC-AUC summarises the model's ability to rank presence records above absence records across thresholds.
 - Category-relative ROC-AUC change is calculated as category full-prompt ROC-AUC minus ablated-prompt ROC-AUC; positive values indicate lower ROC-AUC after ablation, while negative values indicate higher ROC-AUC after ablation.
-- These comparisons suggest that removing some words was associated with lower discrimination in this sample. They do not establish that the same words will have the same effects in other data or settings.
+- These comparisons suggest that removing some words was associated with lower discrimination.
 
 ```{r}
 # C. DUMBELL (TYPE OF LOLLIPOP) CHART: TOP 20 UNIQUE WORDS (USING ABLATED_WORDS_AUC)
@@ -532,17 +531,13 @@ print(p_dumbell)
 
 - This plot tracks the words ordered by the largest drop in ROC-AUC on the right as well as the other categorical mentions of the word ablations and the impact they have on the ROC-AUC change value.
 
-- The plotted ROC-AUC changes vary across categories: an ablation associated with a decrease in one category may be associated with a smaller decrease or an increase in another.
+- The plotted ROC-AUC changes vary across categories: an ablation associated with a decrease in one category can be associated with a smaller decrease or an increase in another. Such as "Lassa Fever" which shows a positive ROC-AUC change in "Species Named" but negative ROC-AUC change in the "Presence".
 
-- A positive ROC-AUC change means full-prompt ROC-AUC was higher than ablated-prompt ROC-AUC in this evaluation. This is consistent with lower discrimination after that ablation, but does not by itself establish why the change occurred.
+- A positive ROC-AUC change means full-prompt ROC-AUC was higher than ablated-prompt ROC-AUC in this evaluation. This is demonstrates with lower discrimination between presence and absence after that ablation.
 
-- A negative ROC-AUC change means ROC-AUC was higher after ablation in this evaluation. It does not establish that the removed word caused confusion or that the model gained "clarity."
+- A negative ROC-AUC change means ROC-AUC was higher after ablation in this evaluation. Which demonstrates that the model exhibited a higher ability to distinguish presence and absence (lower False Positive Rate and higher True Positive Rate)
 
-- The same word can have different category-relative ROC-AUC changes in different prompt categories.
-
-- These comparisons describe changes in discrimination on the evaluated ArHa records; they do not establish effects in other datasets or environments.
-
-- A word's category-relative ROC-AUC change can differ across prompt categories. These results describe context-specific comparisons and do not establish why those differences occur.
+- These comparisons describe changes in discrimination on the evaluated ArHa records.
 
 ```{r}
 #| fig-width: 13
@@ -640,11 +635,9 @@ print(p_roc_panels)
 
 This panel shows ROC curves for six selected word ablations with the largest category-relative ROC-AUC decreases.
 
-This panel visually compares the ROC curves for each selected word ablation and its category-level reference. A curve below its reference over parts of the plot indicates lower true-positive rates at those false-positive rates, but the plot alone does not establish statistical significance. For `variation`, the ablated curve is lower over portions of the range; similar patterns appear for `feeder`, `seeds`, and `food`.
+This panel visually compares the ROC curves for each selected word ablation and its category-level reference. A curve below its reference over parts of the plot indicates lower true-positive rates at those false-positive rates.
 
-For each selected word, the coloured curve is compared with the full prompt from that word's category. Where one curve is above the other, it has higher true-positive rates at those false-positive rates. These curves are descriptive and do not by themselves establish statistical significance or explain the difference.
-
-In the Anthropogenic Commensalism panel, the `Mastomys_Natalensis` ablation curve is below its category reference over much of the plotted range, consistent with lower discrimination in this evaluation. The result is specific to this sample and comparison; it does not establish that this token is universally critical to spatial predictive accuracy.
+For each selected word, the coloured curve is compared with the full prompt from that word's category. Where one curve is above the other, it has higher true-positive rates at those false-positive rates. In the Anthropogenic Commensalism panel, the `Mastomys_Natalensis` ablation curve is below its category reference over much of the plotted range, consistent with lower discrimination in this evaluation for this data sample. This word and the others in this panel appear to have a positive impact on class discrimination in their own prompt categories as the full prompt they belong to exhibits better discrimantion between absences and presences.
 
 ```{r}
 # Isolate the baseline predictions for all 161 ArHa trapping records
@@ -715,11 +708,11 @@ p_boyce <- ggplot(boyce_plot_df, aes(x = HS, y = PE_ratio)) +
 print(p_boyce) 
 ```
 
-• At the beginning of the curve the line represents a region in which the model predicts more presences by chance.
+• At the beginning of the curve the line represents a region in which the model predicts more presences than the chance threshold.
 
 • Following that the curve dips below the dashed line, this shows that the model predicts fewer presences than expected by chance.
 
-• Overall there is a negative sloping trend. This means that the model predicts high suitability where species is rarely found and low suitability where it actually lives.
+• Overall there is a negative sloping trend. This means that the model predicts high suitability where species is rarely found (pseudo-absences) and low suitability where it actually lives.
 
 ```{r}
 # 8.PROMPT CATEGORY DELTA
