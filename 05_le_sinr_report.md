@@ -259,9 +259,9 @@ print(clean_specificity_test)
 
 ```
 ## # A tibble: 1 × 4
-##   statistic p.value method                                           alternative
-##       <dbl>   <dbl> <chr>                                            <chr>
-## 1    118023       0 Wilcoxon signed rank test with continuity corre… two.sided
+##   statistic p.value   method                                         alternative
+##       <dbl> <chr>     <chr>                                          <chr>
+## 1    118023 < 2.2e-16 Wilcoxon signed rank test with continuity cor… two.sided
 ```
 
 [Output]{.underline}

@@ -117,7 +117,7 @@ The histogram suggests that the distribution of `worst_local_drop` is non-normal
 
 ## Calculate Spearman's correlation coefficient
 
-The Spearman correlation describes whether higher cosine similarity tends to occur with higher or lower `worst_local_drop`; it does not by itself establish a causal effect.
+The Spearman correlation describes whether higher cosine similarity tends to occur with higher or lower `worst_local_drop`.
 
 ```{r}
 drift_correlation <- cor(
@@ -130,11 +130,11 @@ drift_correlation <- cor(
 print(paste("Spearman correlation (cosine similarity vs. minimum local shift):", round(drift_correlation, 4)))
 ```
 
-The updated Spearman correlation (rho = 0.261) indicates a positive monotonic association between the two variables.
+The updated Spearman correlation (rho = 0.261) indicates a weakly positive monotonic association between the two variables.
 
 ## Fit Linear Model (Cosine similarity and Local Spatial Delta)
 
-This model assesses the association between cosine similarity to the category-matched full-prompt embedding and the most extreme local probability shift relative to that same category's full-prompt map, summarized by `worst_local_drop`.
+This model assesses the association between cosine similarity to the category-matched full-prompt embedding and the most extreme local probability shift relative to that same category's full-prompt map, summarised by `worst_local_drop`.
 
 This outcome focuses on an extreme local shift rather than an average shift, so it describes the largest observed local response and may be sensitive to extreme values.
 
@@ -166,9 +166,8 @@ print(master_model_report)
 write_csv(master_model_report, "results/master_reliance_model_report.csv")
 ```
 
-Cosine similarity had a positive, statistically significant association with `worst_local_drop` in this linear model (slope = 0.266, p < 0.001), but the model accounted for about 7.5% of the outcome's variation (adjusted R-squared = 0.073). Thus, cosine similarity alone is a weak linear predictor of this measure.
+Cosine similarity had a positive, statistically significant association with `worst_local_drop` in this linear model (slope = 0.266, p < 0.001), but the model accounted for about 7.5% of the outcome's variation (adjusted R-squared = 0.073). So, cosine similarity alone is a weak linear predictor of this measure.
 
-The low R-squared does not establish that the relationship is non-linear, or that token identity is more influential than embedding similarity. The scatterplot suggests that a straight line may not capture the full pattern; this would require a separate model comparison to assess.
 
 ```{r}
 
@@ -180,7 +179,7 @@ ggplot(master_synthesis, aes(x = cosine_similarity, y = worst_local_drop)) +
        subtitle = "A linear fit captures only a small share of the variation")
 ```
 
-The scatterplot shows substantial variation in `cosine_similarity` and `worst_local_drop`, including among observations with similarly high cosine similarity. This indicates that cosine similarity alone does not capture all variation in this outcome; it does not establish which other factors account for that variation.
+The scatterplot shows substantial variation in `cosine_similarity` and `worst_local_drop`, including among observations with similarly high cosine similarity. This indicates that cosine similarity alone does not capture all variation in this outcome.
 
 ## Paired Wilcoxon signed-rank test
 
@@ -206,18 +205,25 @@ specificity_test <- wilcox.test(
   paired = TRUE
 )
 
-# Clean and save the results using broom
-clean_specificity_test <- tidy(specificity_test)
+# Format the p-value so numerical underflow is not displayed as zero
+clean_specificity_test <- tidy(specificity_test) %>%
+  mutate(
+    p.value = if_else(
+      p.value < 2.2e-16,
+      "< 2.2e-16",
+      formatC(p.value, format = "e", digits = 2)
+    )
+  )
 
 print(clean_specificity_test)
 
 ```
 
-[Output]{.underline}
+Output:
 
 The paired two-sided test returned p < $2.2 \times 10^{-16}$.
 
-This is evidence that the paired `worst_local_drop` summaries tend to differ between Presence = 1 and Presence = 0 records. It tests a difference in local probability shifts, not predictive accuracy.
+This is evidence that the paired `worst_local_drop` summaries tend to differ between Presence = 1 and Presence = 0 records. It tests a difference in local probability shifts.
 
 The result indicates that local probability responses to ablation differed between these groups. It does not, by itself, demonstrate degraded ability to identify Lassa fever host habitats.
 
@@ -244,7 +250,7 @@ The median minimum signed shift was -0.0101 for Presence = 0 and -0.00655 for Pr
 
 These results describe local probability shifts relative to each category's full prompt. They should not be interpreted as a difference in predictive accuracy without a separate performance analysis.
 
-# [Data visualisations]{.underline}
+# Data visualisations
 
 ## Continuous Boyce Index
 

@@ -206,8 +206,15 @@ specificity_test <- wilcox.test(
   paired = TRUE
 )
 
-# Clean and save the results using broom
-clean_specificity_test <- tidy(specificity_test)
+# Format the p-value so numerical underflow is not displayed as zero
+clean_specificity_test <- tidy(specificity_test) %>%
+  mutate(
+    p.value = if_else(
+      p.value < 2.2e-16,
+      "< 2.2e-16",
+      formatC(p.value, format = "e", digits = 2)
+    )
+  )
 
 print(clean_specificity_test)
 
