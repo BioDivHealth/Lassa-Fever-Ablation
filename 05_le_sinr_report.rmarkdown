@@ -100,6 +100,8 @@ categorised_deltas_df <- read_csv("results/processed_global_deltas.csv")
 
 ## Data Distribution (worst local drop)
 
+For the local analysis, each ablated raster is compared at the ArHa records with the unablated full-prompt raster from the same prompt category. `local_spatial_delta` is calculated as the ablated probability minus that category-matched full-prompt probability. The separate `baseline_probability` column retains Base Text predictions for the baseline performance analyses below.
+
 ```{r}
 # histogram 
 
@@ -111,35 +113,33 @@ master_synthesis %>%
   ylab("Count")
 ```
 
-This clearly shows a non-normal distribution of the worst local drop. Spearman's rank is non-parametric, not assuming normal distribution, robust against outliers, therefore appropriate for measuring the correlation between worst local drop and cosine similarity.
+The histogram suggests that the distribution of `worst_local_drop` is non-normal. Spearman's rank correlation assesses a monotonic association without requiring a linear relationship or normally distributed variables. It is used here to describe the rank association between cosine similarity and `worst_local_drop`.
 
 ## Calculate Spearman's correlation coefficient
 
-As cosine similarity *increases* (meaning semantics remain mostly intact), the probability inflation (spatial failure) becomes more severe.
+The Spearman correlation describes whether higher cosine similarity tends to occur with higher or lower `worst_local_drop`; it does not by itself establish a causal effect.
 
 ```{r}
 drift_correlation <- cor(
   master_synthesis$cosine_similarity, 
   master_synthesis$worst_local_drop, 
   use = "complete.obs", 
-  method = "spearman" # Spearman handles non-linear ranking relationships well
+  method = "spearman" # Measures monotonic association without assuming linearity
 )
 
-print(paste("Correlation between Text Drift and Local Failure:", round(drift_correlation, 4)))
+print(paste("Spearman correlation (cosine similarity vs. minimum local shift):", round(drift_correlation, 4)))
 ```
 
-Output: indicates indicates a moderate-to-strong positive monotonic relationship between two variables
+The updated Spearman correlation (rho = 0.261) indicates a positive monotonic association between the two variables.
 
 ## Fit Linear Model (Cosine similarity and Local Spatial Delta)
 
-This shows how the ablation of a prompt (measured by cosine similarity) effects the most extreme values in spatial delta. So the degree of which the prompt ablation causes the most dramatic change in the continuous probability at a location. The linear model quantifies to what extent this occurs.
+This model assesses the association between cosine similarity to the category-matched full-prompt embedding and the most extreme local probability shift relative to that same category's full-prompt map, summarized by `worst_local_drop`.
 
-This measures to what extent word ablation has an impact on spatial probabilities or alternatively the importance and magnitude physical features of the environment affects the probability of estimating local infected populations. This is because a smaller linear correlation could indicate the environmental features of the LE-SINR model matter more than the words given to the LLM in the model.
-
-The most extreme values were focused on compared to an average because, the individual impacts of word ablation are small in probability and averaging would 'mute' the extreme values on both sides and bring it toward zero.
+This outcome focuses on an extreme local shift rather than an average shift, so it describes the largest observed local response and may be sensitive to extreme values.
 
 ```{r}
-# Fit a linear model predicting spatial failure based on text drift
+# Fit a linear model for the minimum local probability shift
 reliance_model <- lm(worst_local_drop ~ cosine_similarity, data = master_synthesis)
 
 # View the formal statistical summary
@@ -166,33 +166,45 @@ print(master_model_report)
 write_csv(master_model_report, "results/master_reliance_model_report.csv")
 ```
 
-The R squared shows how well the model fits to the actual data. The linear relationship between the worst local drop and cosine similarity is weak, according to the the adjusted R square only \~5% of the cosine similarity explains the worst local spatial failure.
+Cosine similarity had a positive, statistically significant association with `worst_local_drop` in this linear model (slope = 0.266, p < 0.001), but the model accounted for about 7.5% of the outcome's variation (adjusted R-squared = 0.073). Thus, cosine similarity alone is a weak linear predictor of this measure.
 
-Clearly a linear model can not encapsulate the relationship between cosine similarity and worst local drop because the relationship between them is non-linear
+The low R-squared does not establish that the relationship is non-linear, or that token identity is more influential than embedding similarity. The scatterplot suggests that a straight line may not capture the full pattern; this would require a separate model comparison to assess.
 
 ```{r}
 
-ggplot(master_synthesis, aes(x = worst_local_drop, y = cosine_similarity)) +
+ggplot(master_synthesis, aes(x = cosine_similarity, y = worst_local_drop)) +
   geom_point() +
   stat_smooth(method = "lm",
               col = "#C42126", se = FALSE, linewidth = 1) +
-  labs(title = "Linear relationship between worst local drop (spatial delta) and cosine similarity",
-       subtitle = "Demostrates a non-linear relationship")
+  labs(title = "Linear relationship between cosine similarity and minimum local probability shift",
+       subtitle = "A linear fit captures only a small share of the variation")
 ```
 
-This demonstrates the most of the spatial delta from 0 to higher values (0.06) is compressed into a higher cosine similarity with a very weak linear relationship. Necessitating Spearman's rank correlation.
+The scatterplot shows substantial variation in `cosine_similarity` and `worst_local_drop`, including among observations with similarly high cosine similarity. This indicates that cosine similarity alone does not capture all variation in this outcome; it does not establish which other factors account for that variation.
 
-## Wilcoxon rank-sum test
+## Paired Wilcoxon signed-rank test
 
-A Wilcoxon rank-sum test was conducted to compare the severity of spatial degradation between verified vector hotspots (Presence == 1) and *Mastomys Natalensis* environments (Presence == 0).
-
-Non-parametric test hypothesis test that compares the two independent samples. The alternative hypothesis here is that there is a difference in the spatial degradation between LASV-positive *M. Natalensis* (presence) and LASV-negative *M. Natalensis* (absence).
+A two-sided paired Wilcoxon signed-rank test was used to compare each ablation's `worst_local_drop` summary between Presence = 1 and Presence = 0. Each ablation contributes a summary to both groups, so the observations are paired by ablation.
 
 ```{r}
 stratified_summary$Presence <- as.factor(stratified_summary$Presence)
 
-# Run the Wilcoxon rank-sum test comparing the drops between hotspots (1) and background (0)
-specificity_test <- wilcox.test(worst_local_drop ~ Presence, data = stratified_summary)
+# Pair each ablation's Presence = 1 and Presence = 0 summaries
+paired_spatial_summary <- stratified_summary %>%
+  select(ablation_target, Presence, worst_local_drop) %>%
+  pivot_wider(
+    names_from = Presence,
+    values_from = worst_local_drop,
+    names_prefix = "Presence_"
+  ) %>%
+  drop_na(Presence_0, Presence_1)
+
+# Compare paired summaries across presence and absence records
+specificity_test <- wilcox.test(
+  paired_spatial_summary$Presence_1,
+  paired_spatial_summary$Presence_0,
+  paired = TRUE
+)
 
 # Clean and save the results using broom
 clean_specificity_test <- tidy(specificity_test)
@@ -203,11 +215,11 @@ print(clean_specificity_test)
 
 [Output]{.underline}
 
-With a p-value is $2.22 \times 10^{-8}$, far below the standard significance threshold of 0.05.
+The paired two-sided test returned p < $2.2 \times 10^{-16}$.
 
-We confidently **reject the null hypothesis**. There is a highly statistically significant difference in the `worst_local_drop` values between your hotspots (`Presence = 1`) and the background (`Presence = 0`).
+This is evidence that the paired `worst_local_drop` summaries tend to differ between Presence = 1 and Presence = 0 records. It tests a difference in local probability shifts, not predictive accuracy.
 
-The significant p-value confirms that ablation of does not cause a uniform, global change in continuous probability delta. The impact of text ablation differs depending on whether the place is at a confirmed presence or absence site.
+The result indicates that local probability responses to ablation differed between these groups. It does not, by itself, demonstrate degraded ability to identify Lassa fever host habitats.
 
 ```{r}
 # Calculate median, IQR, and quartiles for the worst_local_drop by group
@@ -226,11 +238,11 @@ print(group_stats)
 #the count is the number of ablations
 ```
 
-This summarises the fact that the spread of delta probability varies between presence and absence sites.
+These summaries describe the distribution of `worst_local_drop` in each group.
 
-Absence has a larger median, so all the middle of all data points causes a larger difference in probability. Furthermore a larger interquartile range, so the delta probability in absence causes a larger spread of probability inflation.
+The median minimum signed shift was -0.0101 for Presence = 0 and -0.00655 for Presence = 1; the IQRs were 0.0321 and 0.0200, respectively. These are descriptive differences in the probability-shift summary.
 
-The exact opposite can be said for median and IQR in presence. LE-SINR inflates probability more and across a wider range at absence points compared to presence.
+These results describe local probability shifts relative to each category's full prompt. They should not be interpreted as a difference in predictive accuracy without a separate performance analysis.
 
 # [Data visualisations]{.underline}
 
@@ -363,29 +375,28 @@ Overall, the baseline predictions capture some positive sites, but do not distin
 # Clean Strings and Categorise the Data
 categorised_local_deltas <- word_category_extraction(raw_deltas) 
 
-# Calculate the Single Global Baseline AUC
-global_baseline_df <- categorised_local_deltas %>% 
-  filter(macro_category == "Base Text") %>% 
-  # Extract exactly one full set of points by grabbing the first target
-  filter(ablation_target == first(ablation_target))
+# Calculate the reference ROC-AUC for each category's full prompt
+category_baseline_auc <- categorised_local_deltas %>%
+  group_by(macro_category, ablation_target) %>%
+  summarise(
+    category_full_prompt_auc = as.numeric(
+      auc(roc(Presence, category_full_prompt_probability, quiet = TRUE))
+    ),
+    .groups = "drop"
+  ) %>%
+  distinct(macro_category, category_full_prompt_auc)
 
-# Calculate the AUC using the pre-existing baseline_probability column
-global_baseline_auc <- as.numeric(auc(roc(
-  global_baseline_df$Presence,
-  global_baseline_df$baseline_probability,
-  quiet = TRUE
-)))
-
-#Calculate the Global AUC Drop for Every Word compared to its prompt category
+# Compare each word ablation with its own category's full-prompt ROC-AUC
 ablated_words_auc <- categorised_local_deltas %>%
-  filter(macro_category != "Base Text" & !is.na(ablated_word)) %>%
+  filter(!is.na(ablated_word)) %>%
   group_by(macro_category, ablated_word) %>%
   summarise(
     ablated_auc = as.numeric(auc(roc(Presence, ablated_probability, quiet = TRUE))),
     .groups = "drop"
   ) %>%
-  mutate(global_auc_drop = global_baseline_auc - ablated_auc) %>%
-  arrange(desc(global_auc_drop))
+  left_join(category_baseline_auc, by = "macro_category") %>%
+  mutate(category_auc_drop = category_full_prompt_auc - ablated_auc) %>%
+  arrange(desc(category_auc_drop))
 
 
 
@@ -396,11 +407,11 @@ ablated_words_auc <- categorised_local_deltas %>%
 
 # Filter and prep the data for plotting
 plot_data_lollipop <- ablated_words_auc %>%
-  slice_max(order_by = global_auc_drop, n = 20) %>%
-  mutate(ablated_word = fct_reorder(ablated_word, global_auc_drop))
+  slice_max(order_by = category_auc_drop, n = 20) %>%
+  mutate(ablated_word = fct_reorder(ablated_word, category_auc_drop))
 
-p_lollipop <- ggplot(plot_data_lollipop, aes(x = global_auc_drop, y = ablated_word, color = macro_category)) +
-  geom_segment(aes(x = 0, xend = global_auc_drop, y = ablated_word, yend = ablated_word), linewidth = 1, color = "gray70") +
+p_lollipop <- ggplot(plot_data_lollipop, aes(x = category_auc_drop, y = ablated_word, color = macro_category)) +
+  geom_segment(aes(x = 0, xend = category_auc_drop, y = ablated_word, yend = ablated_word), linewidth = 1, color = "gray70") +
   geom_point(size = 8) +
   scale_color_manual(
     name = "Macro Category",
@@ -414,9 +425,9 @@ p_lollipop <- ggplot(plot_data_lollipop, aes(x = global_auc_drop, y = ablated_wo
   
   # Labels updated to reflect the new mathematical baseline
   labs(
-    title = "Feature Importance: LE-SINR Spatial Ablation",
-    subtitle = "Top 20 words causing the largest drop in ROC-AUC when removed",
-    x = "ROC-AUC change compared to Full Prompt",
+    title = "Word Ablation: LE-SINR ROC-AUC Changes",
+    subtitle = "Top 20 word ablations associated with the largest category-relative ROC-AUC decreases",
+    x = "Category full-prompt ROC-AUC - ablated ROC-AUC",
     y = NULL 
   ) +
   
@@ -443,19 +454,19 @@ print(p_lollipop)
 
 ```
 
-- The most impactful words according to the ROC-AUC drop are in the Breeding and Feeding category
-- ROC-AUC is the ability of the model to distinguish presence from absence
-- ROC change is measured by Inital(Full unablated prompt ROC-AUC) - Final(Ablated prompt ROC-AUC score)
-- The ablation of these particular words especially the Breeding & Feeding category "damage" the model's ability to distinguish presence from absence the most across the thresholds set my ROC-AUC
+- ROC-AUC changes compare each word ablation with the full prompt from its own category.
+- ROC-AUC summarizes a model's ability to rank presence records above absence records across thresholds.
+- Category-relative ROC-AUC change is calculated as category full-prompt ROC-AUC minus ablated-prompt ROC-AUC; positive values indicate lower ROC-AUC after ablation, while negative values indicate higher ROC-AUC after ablation.
+- These comparisons suggest that removing some words was associated with lower discrimination in this sample. They do not establish that the same words will have the same effects in other data or settings.
 
 ```{r}
 # C. DUMBELL (TYPE OF LOLLIPOP) CHART: TOP 20 UNIQUE WORDS (USING ABLATED_WORDS_AUC)
 
-# Identify the top 20 UNIQUE words causing the largest AUC drops
+# Identify the top 20 unique words associated with the largest AUC drops
 top_20_unique_words <- ablated_words_auc %>%
   group_by(ablated_word) %>%
   # Find the single worst AUC drop for each word across all its categories
-  summarise(max_drop = max(global_auc_drop, na.rm = TRUE)) %>%
+  summarise(max_drop = max(category_auc_drop, na.rm = TRUE)) %>%
   arrange(desc(max_drop)) %>%
   slice_head(n = 20) %>%
   pull(ablated_word) # Extract just the list of the 20 words
@@ -464,10 +475,10 @@ top_20_unique_words <- ablated_words_auc %>%
 top_20_data <- ablated_words_auc %>%
   filter(ablated_word %in% top_20_unique_words) %>%
   # Reorder the Y-axis so the word with the furthest dot is at the top
-  mutate(ablated_word = fct_reorder(ablated_word, global_auc_drop, .fun = max))
+  mutate(ablated_word = fct_reorder(ablated_word, category_auc_drop, .fun = max))
 
 # Build the Dumbell Chart
-p_dumbell <- ggplot(top_20_data, aes(x = global_auc_drop, y = ablated_word, color = macro_category)) +
+p_dumbell <- ggplot(top_20_data, aes(x = category_auc_drop, y = ablated_word, color = macro_category)) +
   
   geom_line(aes(group = ablated_word), color = "gray70", linewidth = 1)  +
   
@@ -485,9 +496,9 @@ p_dumbell <- ggplot(top_20_data, aes(x = global_auc_drop, y = ablated_word, colo
   
   # Labels and Titles
   labs(
-    title = "Feature Importance: LE-SINR Spatial Ablation",
-    subtitle = "Top 20 unique words causing the largest drop in ROC-AUC when removed",
-    x = "ROC-AUC change compared to Full Prompt",
+    title = "Word Ablation: LE-SINR ROC-AUC Changes",
+    subtitle = "Top 20 unique word ablations by largest category-relative ROC-AUC decrease",
+    x = "Category full-prompt ROC-AUC - ablated ROC-AUC",
     y = NULL 
   ) +
   coord_cartesian(clip = "off") +
@@ -515,19 +526,17 @@ print(p_dumbell)
 
 - This plot tracks the words ordered by the largest drop in ROC-AUC on the right as well as the other categorical mentions of the word ablations and the impact they have on the ROC-AUC change value.
 
-- This plot shows how ablation in one context can cause a steep drop in ROC-AUC, then another to a lesser extent or even an increase in ROC-AUC
+- The plotted ROC-AUC changes vary across categories: an ablation associated with a decrease in one category may be associated with a smaller decrease or an increase in another.
 
-- Positive change +ve ROC-AUC, means the Initial ROC-AUC was higher than the after the prompt ablation. Indicating that the word was in part responsible for helping the model distinguish between presence and absence, because when ablated its ability to do so dropped.
+- A positive ROC-AUC change means full-prompt ROC-AUC was higher than ablated-prompt ROC-AUC in this evaluation. This is consistent with lower discrimination after that ablation, but does not by itself establish why the change occurred.
 
-- Conversely Negative change -ve ROC-AUC means the Initial ROC-AUC was lower than after prompt ablation. This means the model's ablilty to distinguish Presence from Absence increased after ablation. So in a way removing the word in that context, provided model 'clarity' that enhanced its ability to distinguish presence from absence.
+- A negative ROC-AUC change means ROC-AUC was higher after ablation in this evaluation. It does not establish that the removed word caused confusion or that the model gained "clarity."
 
-- For example in the variation ablations, the highest drop in ROC-AUC is (0.166), when in the blue Breeding and Feeding category. But this same word ablation in the green Breeding and Feeding category lead to an increase in ROC-AUC after ablation (-0.202). Meaning that the ROC-AUC increased after word ablation.
+- The same word can have different category-relative ROC-AUC changes in different prompt categories.
 
-- This trend can also be seen in "feeders", "seeds", and "food" ablation. Their positive change in ROC-AUC in the blue Breeding and Feeding category but the negative change in the green Breeding and Feeding category.
+- These comparisons describe changes in discrimination on the evaluated ArHa records; they do not establish effects in other datasets or environments.
 
-- "Species" word ablation is mentioned across every category and shows a diverse effect on the ROC-AUC when ablated. A positive change in ROC-AUC can be seen across categories like, Breeding and Feeding (green), Epidemiological, Wider Endemic Range, Anthropogenic Commensalism, Species Named, Basic Habitat, Geographical (brown), Reservoir Niche, Geographical (pink). However Presence and Breeding and Feeding (blue) show a positive change.
-
-- The same word in one category could decrease ROC-AUC when ablated, showing the model 'depended' on it for distinguishing absence from presence. In another the ROC-AUC could increase in ablation, because in a way it 'confused' model predictions, so ablation provided better 'clarity'.
+- A word's category-relative ROC-AUC change can differ across prompt categories. These results describe context-specific comparisons and do not establish why those differences occur.
 
 ```{r}
 #| fig-width: 13
@@ -536,13 +545,8 @@ print(p_dumbell)
 
 #Bring down the rest of the data handling for roc_auc!!!!
 
-# Match the number of trapping records used in the baseline evaluation
-evaluation_record_count <- raw_deltas %>%
-  filter(ablation_target == first(ablation_target)) %>%
-  nrow()
-
-# Extract the top 6 words from the calculated AUC drops
-top_6_words <- ablated_words_auc %>% slice(1:6)
+# Extract the six word ablations with the largest category-relative AUC drops
+top_6_words <- ablated_words_auc %>% slice_max(category_auc_drop, n = 6)
 
 ablated_coords <- data.frame()
 category_baseline_coords <- data.frame()
@@ -552,7 +556,8 @@ for (i in 1:nrow(top_6_words)) {
   category <- top_6_words$macro_category[i]
   
   # Calculate ROC for the SINGLE WORD ablation
-  temp_df <- categorised_local_deltas %>% filter(ablated_word == word) %>% slice_head(n = evaluation_record_count)
+  temp_df <- categorised_local_deltas %>%
+    filter(ablated_word == word, macro_category == category)
   temp_roc <- roc(temp_df$Presence, temp_df$ablated_probability, quiet = TRUE)
   
   panel_label <- paste0("Ablated: ", word, "\n(", category, ")")
@@ -565,17 +570,16 @@ for (i in 1:nrow(top_6_words)) {
   )
   ablated_coords <- rbind(ablated_coords, temp_df_coords)
   
-  # Calculate ROC for the ENTIRE CATEGORY ablation (Black Line)
+  # Calculate ROC for the category-matched full prompt (Black Line)
   category_df <- categorised_local_deltas %>% 
-    filter(macro_category == category & is.na(ablated_word)) %>% 
-    slice_head(n = evaluation_record_count)
+    filter(macro_category == category) %>%
+    filter(ablation_target == first(ablation_target))
   
-  # STRICT ERROR: Throw a hard error if the full category TIFF wasn't processed
   if (nrow(category_df) == 0) {
-    stop(paste("category .tif not found for:", category))
+    stop(paste("No category-matched full-prompt probabilities found for:", category))
   }
   
-  cat_roc <- roc(category_df$Presence, category_df$ablated_probability, quiet = TRUE)
+  cat_roc <- roc(category_df$Presence, category_df$category_full_prompt_probability, quiet = TRUE)
   
   temp_cat_coords <- data.frame(
     FPR = 1 - cat_roc$specificities,
@@ -594,7 +598,7 @@ category_baseline_coords$panel_title <- factor(category_baseline_coords$panel_ti
 p_roc_panels <- ggplot() +
   geom_abline(intercept = 0, slope = 1, linetype = "dashed", color = "gray50", linewidth = 1) +
   
-  # The Category Baseline (Entire Category Removed)
+  # The category-matched full-prompt reference
   geom_line(data = category_baseline_coords, aes(x = FPR, y = TPR), color = "black", linewidth = 1.2, alpha = 0.6) +
   
   # The Single Ablated Word (Mapped to the macro_category to link with universal colors)
@@ -606,8 +610,8 @@ p_roc_panels <- ggplot() +
   scale_color_manual(values = universal_category_colours) +
   
   labs(
-    title = "ROC-AUC Curve Panel: Entire Prompt Category and Corresponding Ablated Word",
-    subtitle = "Grey Line = Full Prompt Category | Coloured Line = Single Word Removed",
+    title = "ROC Curves: Category Full Prompt vs. Word Ablation",
+    subtitle = "Black line = category full prompt | Coloured line = single word removed",
     x = "False Positive Rate (1 - Specificity)",
     y = "True Positive Rate (Sensitivity)"
   ) +
@@ -628,13 +632,13 @@ p_roc_panels <- ggplot() +
 print(p_roc_panels)
 ```
 
-This panel shows the ROC-AUC curve of six word ablations with the highest ROC-AUC change.
+This panel shows ROC curves for six selected word ablations with the largest category-relative ROC-AUC decreases.
 
-This panel allows visual comparison of the full prompt's ROC-AUC in each category (grey line) compared its respective ablated word as the coloured line (red or blue). This shows that when the word is ablated it worsens the prompt ROC-AUC. For example in"variation" the full prompt is around 0.5 but after ablation the blue line drops below this value several times, performing worse than random chance. "Feeder', "seeds" and "food" exhibit this same trend.
+This panel visually compares the ROC curves for each selected word ablation and its category-level reference. A curve below its reference over parts of the plot indicates lower true-positive rates at those false-positive rates, but the plot alone does not establish statistical significance. For `variation`, the ablated curve is lower over portions of the range; similar patterns appear for `feeder`, `seeds`, and `food`.
 
-However "species" ablations shown by the blue line shifts above the grey full prompt curve between 0.35-1.00. This shift indicates performance improvement because model achieved higher True Positive Rate without corresponding increase in False Positives. This suggests that the word could be acting as "statistical noise" degrading model's spatial predictions in this category. Despite this overall the ROC-AUC change is 0.126. Overall the severe predictive failure in the beginning of the curve between the 0 and 0.35 false positive rate mathematically eclipses the improvement in ROC-AUC seen from 0.35-1.00 FPR.
+For each selected word, the coloured curve is compared with the full prompt from that word's category. Where one curve is above the other, it has higher true-positive rates at those false-positive rates. These curves are descriptive and do not by themselves establish statistical significance or explain the difference.
 
-In the Anthroprogenic Commensalism panel. Before "Mastomys_Natalensis" is ablated between 0.35 and 1.00 at FPR shows an increase in TPR rate, not corresponding with an increased FPR. This shows a performance increase so model with the full prompt is effective at distinguishing true species presence compared to background absence. However when "Mastomys_Natalensis" is ablated (red line) the ROC-AUC drops significantly below the full prompt curve almost entirely across the graph. This shows "Mastomys_Natalensis" word ablation caused a sever loss in predictive accuracy. Meaning that this word is critical the model's spatial predictive accuracy.
+In the Anthropogenic Commensalism panel, the `Mastomys_Natalensis` ablation curve is below its category reference over much of the plotted range, consistent with lower discrimination in this evaluation. The result is specific to this sample and comparison; it does not establish that this token is universally critical to spatial predictive accuracy.
 
 ```{r}
 # Isolate the baseline predictions for all 161 ArHa trapping records
@@ -743,9 +747,8 @@ p_boxplot <- ggplot(boxplot_data, aes(x = local_spatial_delta, y = Category)) +
   scale_fill_manual(values = universal_category_colours, guide = "none") + # follow
   labs(
     title = "Macro-Level Impact: Prompt Category Distributions (at arha points)",
-    subtitle = "Boxes shifted right show probability inflation when semantic 
-    constraints are removed",
-    x = "Δ Probability (Ablated - Baseline)",
+    subtitle = "Positive values indicate higher ablated than category full-prompt probabilities",
+    x = "Δ Probability (Ablated - Category Full Prompt)",
     y = NULL # Remove the "Category" label since the y-axis text is self-explanatory
   ) +
   theme_minimal(base_size = 12) +
@@ -759,13 +762,12 @@ p_boxplot <- ggplot(boxplot_data, aes(x = local_spatial_delta, y = Category)) +
 print(p_boxplot) 
 ```
 
-- **Universal Rightward Shift:** Ablating most words across categories drives the mean spatial probability in the positive direction, confirming universal probability inflation.
+- **Predominantly positive shifts:** Many word ablations have positive local probability deltas relative to the baseline. This describes the direction of the measured changes and does not by itself indicate improved or worsened predictive performance.
 
-- **Varying Category Sensitivity:** Again, shows spatial predictions do not equally dependent on all text. Highly destabilised by the loss ablated words in  "Wider Endemic Range" and "Species Named."
+- **Variation across categories:** The distributions of local probability changes vary across prompt categories, suggesting category-specific response patterns in these data. This does not by itself quantify predictive accuracy.
 
-- **The Guardrail Effect:** Categories with the widest boxplots and longest tails actively suppress confidence in spatial mapping when present.
+- **Variation in spread:** Some categories have wider distributions and longer tails of local probability changes. These plots alone cannot establish that the prompt categories suppress confidence in spatial mapping.
 
   # Conclusions
 
-  LE-SINR’s predictions are sensitive to prompt wording, with the size and direction of changes varying across words and prompt categories. However, map changes alone do not show that a prompt improves predictive accuracy. In this ArHa sample, baseline predictions show limited discrimination between LASV-positive and LASV-negative trapping records (PR-AUC 0.612; positive-record prevalence 0.702).
-
+  LE-SINR's predicted probabilities changed after prompt ablations relative to the unablated full prompt from the same category, and the size and direction of those changes varied across words and prompt categories. These map changes alone do not show that a prompt improves predictive accuracy. In this ArHa sample, Base Text predictions showed limited discrimination between LASV-positive and LASV-negative trapping records (PR-AUC 0.612; positive-record prevalence 0.702). The regression and paired group comparison describe associations in this dataset; they do not establish that token identity is more influential than embedding similarity or that ablation degrades habitat identification.

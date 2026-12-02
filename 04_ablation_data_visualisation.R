@@ -13,6 +13,7 @@ library(tools)
 library(dplyr)
 library(readr)
 library(pROC)
+library(PRROC)
 library(ecospat)
 library(stringr)
 source("functions.R") # Load custom functions
@@ -132,9 +133,9 @@ p_mag <- ggplot(magnitude_df, aes(x = global_delta, y = macro_category)) +
   coord_cartesian(xlim = c(-0.46, 0.46)) + # Adjust based on your outliers
   labs(
     title = "Hurdle 2: Intensity of Impact",
-    subtitle = "Negative shift = Word enhances model; Positive shift = Word suppresses model",
+    subtitle = "Negative values indicate lower, and positive values higher, ablated probabilities",
     # Using 'expression' renders a true mathematical Delta symbol on the axis
-    x = expression(bold(Delta * " Probability (Ablated - Baseline)")), 
+    x = expression(bold(Delta * " Probability (Ablated - Category Full Prompt)")),
     y = NULL
   ) +
   theme_minimal(base_size = 16) +
@@ -381,7 +382,7 @@ ggplot(master_synthesis, aes(x = cosine_similarity, y = worst_local_drop)) +
     title = "Relationship Between Semantic Perturbation and Spatial Probability Shift",
     subtitle = "Evaluating the impact of term ablation on localised predictive outputs",
     x = "Semantic Similarity (Cosine Index)",
-    y = "Minimum Local Spatial \u0394 (Ablated - Baseline Probability)"
+    y = "Minimum Local Spatial \u0394 (Ablated - Category Full-Prompt Probability)"
   ) +
   theme(
     plot.title = element_text(face = "bold", size = 18),
@@ -417,10 +418,10 @@ ggplot(stratified_summary, aes(x = Presence, y = worst_local_drop, fill = Presen
   scale_x_discrete(labels = c("0" = "Uninfected Vector Niche\n(Mastomys only)", 
                               "1" = "Lassa Spillover Niche\n(Mastomys + Lassa)")) +
   labs(
-    title = "Model Specificity: Vector Niche vs. Spillover Niche Degradation",
-    subtitle = "Comparing spatial failure severity when text semantics are ablated",
+    title = "Local Probability Shifts by Site Status",
+    subtitle = "Comparing minimum ablation-associated shifts at presence and absence records",
     x = "Biological Ground Truth",
-    y = "Worst Local Drop"
+    y = "Minimum local probability shift"
   ) +
   # Keep the legend hidden since the X-axis is now fully descriptive
   theme(legend.position = "none") +
@@ -433,39 +434,38 @@ ggsave("figures/model_specificity_boxplot.png") # something went wrong with the 
 # Clean Strings and Categorise the Data
 categorised_local_deltas <- word_category_extraction(raw_deltas) 
 
-# Calculate the Single Global Baseline AUC
-global_baseline_df <- categorised_local_deltas %>% 
-  filter(macro_category == "Base Text") %>% 
-  # Extract exactly one full set of points by grabbing the first target
-  filter(ablation_target == first(ablation_target))
+# Calculate the reference ROC-AUC for each category's full prompt
+category_baseline_auc <- categorised_local_deltas %>%
+  group_by(macro_category, ablation_target) %>%
+  summarise(
+    category_full_prompt_auc = as.numeric(
+      auc(roc(Presence, category_full_prompt_probability, quiet = TRUE))
+    ),
+    .groups = "drop"
+  ) %>%
+  distinct(macro_category, category_full_prompt_auc)
 
-# Calculate the AUC using the pre-existing baseline_probability column
-global_baseline_auc <- as.numeric(auc(roc(
-  global_baseline_df$Presence,
-  global_baseline_df$baseline_probability,
-  quiet = TRUE
-)))
-
-#Calculate the Global AUC Drop for Every Word compared to its prompt category
+# Compare each word ablation with its own category's full-prompt ROC-AUC
 ablated_words_auc <- categorised_local_deltas %>%
-  filter(macro_category != "Base Text" & !is.na(ablated_word)) %>%
+  filter(!is.na(ablated_word)) %>%
   group_by(macro_category, ablated_word) %>%
   summarise(
     ablated_auc = as.numeric(auc(roc(Presence, ablated_probability, quiet = TRUE))),
     .groups = "drop"
   ) %>%
-  mutate(global_auc_drop = global_baseline_auc - ablated_auc) %>%
-  arrange(desc(global_auc_drop))
+  left_join(category_baseline_auc, by = "macro_category") %>%
+  mutate(category_auc_drop = category_full_prompt_auc - ablated_auc) %>%
+  arrange(desc(category_auc_drop))
 
 # A. VISUALISATION: LOLLIPOP CHART (TOP 20)
 
 # Filter and prep the data for plotting
 plot_data_lollipop <- ablated_words_auc %>%
-  slice_max(order_by = global_auc_drop, n = 20) %>%
-  mutate(ablated_word = fct_reorder(ablated_word, global_auc_drop))
+  slice_max(order_by = category_auc_drop, n = 20) %>%
+  mutate(ablated_word = fct_reorder(ablated_word, category_auc_drop))
 
-p_lollipop <- ggplot(plot_data_lollipop, aes(x = global_auc_drop, y = ablated_word, color = macro_category)) +
-  geom_segment(aes(x = 0, xend = global_auc_drop, y = ablated_word, yend = ablated_word), linewidth = 1, color = "gray70") +
+p_lollipop <- ggplot(plot_data_lollipop, aes(x = category_auc_drop, y = ablated_word, color = macro_category)) +
+  geom_segment(aes(x = 0, xend = category_auc_drop, y = ablated_word, yend = ablated_word), linewidth = 1, color = "gray70") +
   geom_point(size = 8) +
   scale_color_manual(
     name = "Macro Category",
@@ -479,9 +479,9 @@ p_lollipop <- ggplot(plot_data_lollipop, aes(x = global_auc_drop, y = ablated_wo
   
   # Labels updated to reflect the new mathematical baseline
   labs(
-    title = "Feature Importance: LE-SINR Spatial Ablation",
-    subtitle = "Top 20 words causing the largest drop in ROC-AUC when removed",
-    x = "Drop in ROC-AUC vs. Global Baseline",
+    title = "Word Ablation: LE-SINR ROC-AUC Changes",
+    subtitle = "Top 20 word ablations associated with the largest category-relative ROC-AUC decreases",
+    x = "Category full-prompt ROC-AUC - ablated ROC-AUC",
     y = NULL 
   ) +
   
@@ -511,7 +511,7 @@ ggsave("figures/top_20_roc_ablation_lollipop.png", plot = p_lollipop, width = 18
 top_20_unique_words <- ablated_words_auc %>%
   group_by(ablated_word) %>%
   # Find the single worst AUC drop for each word across all its categories
-  summarise(max_drop = max(global_auc_drop, na.rm = TRUE)) %>%
+  summarise(max_drop = max(category_auc_drop, na.rm = TRUE)) %>%
   arrange(desc(max_drop)) %>%
   slice_head(n = 20) %>%
   pull(ablated_word) # Extract just the list of the 20 words
@@ -520,10 +520,10 @@ top_20_unique_words <- ablated_words_auc %>%
 top_20_data <- ablated_words_auc %>%
   filter(ablated_word %in% top_20_unique_words) %>%
   # Reorder the Y-axis so the word with the furthest dot is at the top
-  mutate(ablated_word = fct_reorder(ablated_word, global_auc_drop, .fun = max))
+  mutate(ablated_word = fct_reorder(ablated_word, category_auc_drop, .fun = max))
 
 # Build the Dumbell Chart
-p_dumbell <- ggplot(top_20_data, aes(x = global_auc_drop, y = ablated_word, color = macro_category)) +
+p_dumbell <- ggplot(top_20_data, aes(x = category_auc_drop, y = ablated_word, color = macro_category)) +
   
   geom_line(aes(group = ablated_word), color = "gray70", linewidth = 1)  +
   
@@ -541,9 +541,9 @@ p_dumbell <- ggplot(top_20_data, aes(x = global_auc_drop, y = ablated_word, colo
   
   # Labels and Titles
   labs(
-    title = "Feature Importance: LE-SINR Spatial Ablation",
-    subtitle = "Top 20 unique words causing the largest drop in ROC-AUC when removed",
-    x = "Drop in ROC-AUC",
+    title = "Word Ablation: LE-SINR ROC-AUC Changes",
+    subtitle = "Top 20 unique word ablations by largest category-relative ROC-AUC decrease",
+    x = "Category full-prompt ROC-AUC - ablated ROC-AUC",
     y = NULL 
   ) +
   coord_cartesian(clip = "off") +
@@ -570,8 +570,8 @@ ggsave("figures/Top20_unique_ROC_AUC_Dumbell.png", p_dumbell, width = 16, height
 
 #Bring down the rest of the data handling for roc_auc!!!!
 
-# Extract the top 6 words from the calculated AUC drops
-top_6_words <- ablated_words_auc %>% slice(1:6)
+# Extract the six word ablations with the largest category-relative AUC drops
+top_6_words <- ablated_words_auc %>% slice_max(category_auc_drop, n = 6)
 
 ablated_coords <- data.frame()
 category_baseline_coords <- data.frame()
@@ -581,7 +581,8 @@ for (i in 1:nrow(top_6_words)) {
   category <- top_6_words$macro_category[i]
   
   # Calculate ROC for the SINGLE WORD ablation
-  temp_df <- categorised_local_deltas %>% filter(ablated_word == word) %>% slice(1:162)
+  temp_df <- categorised_local_deltas %>%
+    filter(ablated_word == word, macro_category == category)
   temp_roc <- roc(temp_df$Presence, temp_df$ablated_probability, quiet = TRUE)
   
   panel_label <- paste0("Ablated: ", word, "\n(", category, ")")
@@ -594,17 +595,16 @@ for (i in 1:nrow(top_6_words)) {
   )
   ablated_coords <- rbind(ablated_coords, temp_df_coords)
   
-  # Calculate ROC for the ENTIRE CATEGORY ablation (Black Line)
+  # Calculate ROC for the category-matched full prompt (Black Line)
   category_df <- categorised_local_deltas %>% 
-    filter(macro_category == category & is.na(ablated_word)) %>% 
-    slice(1:162)
+    filter(macro_category == category) %>%
+    filter(ablation_target == first(ablation_target))
   
-  # STRICT ERROR: Throw a hard error if the full category TIFF wasn't processed
   if (nrow(category_df) == 0) {
-    stop(paste("category .tif not found for:", category))
+    stop(paste("No category-matched full-prompt probabilities found for:", category))
   }
   
-  cat_roc <- roc(category_df$Presence, category_df$ablated_probability, quiet = TRUE)
+  cat_roc <- roc(category_df$Presence, category_df$category_full_prompt_probability, quiet = TRUE)
   
   temp_cat_coords <- data.frame(
     FPR = 1 - cat_roc$specificities,
@@ -623,7 +623,7 @@ category_baseline_coords$panel_title <- factor(category_baseline_coords$panel_ti
 p_roc_panels <- ggplot() +
   geom_abline(intercept = 0, slope = 1, linetype = "dashed", color = "gray50", linewidth = 1) +
   
-  # The Category Baseline (Entire Category Removed)
+  # The category-matched full-prompt reference
   geom_line(data = category_baseline_coords, aes(x = FPR, y = TPR), color = "black", linewidth = 1.2, alpha = 0.6) +
   
   # The Single Ablated Word (Mapped to the macro_category to link with universal colors)
@@ -635,8 +635,8 @@ p_roc_panels <- ggplot() +
   scale_color_manual(values = universal_category_colours) +
   
   labs(
-    title = "ROC-AUC Curve Panel: Entire Prompt Category and Corresponding Ablated Word",
-    subtitle = "Grey Line = Full Prompt Category | Coloured Line = Single Word Removed",
+    title = "ROC Curves: Category Full Prompt vs. Word Ablation",
+    subtitle = "Black line = category full prompt | Coloured line = single word removed",
     x = "False Positive Rate (1 - Specificity)",
     y = "True Positive Rate (Sensitivity)"
   ) +
@@ -756,9 +756,8 @@ p_boxplot <- ggplot(boxplot_data, aes(x = local_spatial_delta, y = Category)) +
   scale_fill_manual(values = universal_category_colours, guide = "none") + # follow
   labs(
     title = "Macro-Level Impact: Prompt Category Distributions (at arha points)",
-    subtitle = "Boxes shifted right show probability inflation when semantic 
-    constraints are removed",
-    x = "Δ Probability (Ablated - Baseline)",
+    subtitle = "Positive values indicate higher ablated than category full-prompt probabilities",
+    x = "Δ Probability (Ablated - Category Full Prompt)",
     y = NULL # Remove the "Category" label since the y-axis text is self-explanatory
   ) +
   theme_minimal(base_size = 28) +
@@ -822,8 +821,8 @@ delta_jitter <- ggplot(top_20_raw_data, aes(
   theme_minimal() +
   labs(
     title = "Variance in Local Spatial Deltas",
-    subtitle = "Words that cause the most severe median performance drop when removed",
-    x = "Local Spatial Delta (Negative = Performance Drop)",
+    subtitle = "Word ablations with the largest median local probability shifts",
+    x = "Ablated probability - category full-prompt probability",
     y = NULL,
     color = "Site Status"
   ) +
@@ -900,8 +899,8 @@ p_variance <- ggplot(top_20_raw_data, aes(
   # Labels
   labs(
     title = "Variance in Local Spatial Deltas by Site Status",
-    subtitle = "Interquartile ranges of predictive shifts at Lassa-positive vs. Lassa-negative sites",
-    x = "Local Spatial \u0394 (Ablated Probability - Full Prompt Probability at ArHa Sites)",
+    subtitle = "Local probability shifts at Lassa-positive vs. Lassa-negative records",
+    x = "Local Spatial \u0394 (Ablated - Category Full-Prompt Probability)",
     y = NULL,
     fill = "Site Status"
   ) +
