@@ -933,11 +933,6 @@ print(p_boxplot)
   LE-SINR’s predicted probabilities changed after prompt ablations
   relative to the unablated full prompt from the same category, and the
   size and direction of those changes varied across words and prompt
-  categories. These map changes alone do not show that a prompt improves
-  predictive accuracy. In this ArHa sample, Base Text predictions showed
+  categories. However, in this ArHa sample, Base Text predictions showed
   limited discrimination between LASV-positive and LASV-negative
-  trapping records (PR-AUC 0.612; positive-record prevalence 0.702). The
-  regression and paired group comparison describe associations in this
-  dataset; they do not establish that token identity is more influential
-  than embedding similarity or that ablation degrades habitat
-  identification.
+  trapping records (PR-AUC 0.612; positive-record prevalence 0.702). 
