@@ -296,8 +296,7 @@ differ between Presence = 1 and Presence = 0 records. It tests a
 difference in local probability shifts.
 
 The result indicates that local probability responses to ablation
-differed between these groups. It does not, by itself, demonstrate
-degraded ability to identify Lassa fever host habitats.
+differed between these groups.
 
 ``` r
 # Calculate median, IQR, and quartiles for the worst_local_drop by group
@@ -773,18 +772,18 @@ largest category-relative ROC-AUC decreases.
 This panel visually compares the ROC curves for each selected word
 ablation and its category-level reference. A curve below its reference
 over parts of the plot indicates lower true-positive rates at those
-false-positive rates, but the plot alone does not establish statistical
-significance. For `variation`, the ablated curve is lower over portions
-of the range; similar patterns appear for `feeder`, `seeds`, and `food`.
+false-positive rates.
 
 For each selected word, the coloured curve is compared with the full
 prompt from that word’s category. Where one curve is above the other, it
 has higher true-positive rates at those false-positive rates. In the
 Anthropogenic Commensalism panel, the `Mastomys_Natalensis` ablation
 curve is below its category reference over much of the plotted range,
-consistent with lower discrimination in this evaluation. The result is
-specific to this sample and comparison; it does not establish that this
-token is universally critical to spatial predictive accuracy.
+consistent with lower discrimination in this evaluation for this data
+sample. This word and the others in this panel appear to have a positive
+impact on class discrimination in their own prompt categories as the
+full prompt they belong to exhibits better discrimination between
+absences and presences.
 
 ``` r
 # Isolate the baseline predictions for all 161 ArHa trapping records
@@ -862,14 +861,14 @@ print(p_boyce)
 ![](05_le_sinr_report_files/figure-commonmark/unnamed-chunk-18-1.png)
 
 • At the beginning of the curve the line represents a region in which
-the model predicts more presences by chance.
+the model predicts more presences than the chance threshold.
 
 • Following that the curve dips below the dashed line, this shows that
 the model predicts fewer presences than expected by chance.
 
 • Overall there is a negative sloping trend. This means that the model
-predicts high suitability where species is rarely found and low
-suitability where it actually lives.
+predicts high suitability where species is rarely found
+(pseudo-absences) and low suitability where it actually lives.
 
 ``` r
 # 8.PROMPT CATEGORY DELTA
@@ -887,14 +886,13 @@ p_boxplot <- ggplot(boxplot_data, aes(x = local_spatial_delta, y = Category)) +
   geom_vline(xintercept = 0, linetype = "dashed", color = "black", linewidth = 1) +
   
   # The Distributions
-  # Draw the boxes. Alpha makes them slightly transparent so they don't look heavy
   geom_boxplot(aes(fill = Category), alpha = 0.7, outlier.shape = 21, 
                outlier.fill = "white", outlier.size = 2) +
   
   scale_x_continuous(
     breaks = c(-0.05, 0.0, 0.2, 0.4, 0.6), 
-    limits = c(-0.05, NA), # 'NA' tells ggplot to automatically handle the upper limit
-    expand = expansion(mult = c(0, 0.05)) # Keeps the zero-point anchored cleanly
+    limits = c(-0.05, NA), 
+    expand = expansion(mult = c(0, 0.05)) 
   ) +
   
   scale_x_continuous(guide = guide_axis(check.overlap = TRUE)) +
@@ -920,20 +918,15 @@ print(p_boxplot)
 
 ![](05_le_sinr_report_files/figure-commonmark/unnamed-chunk-19-1.png)
 
-- **Predominantly positive shifts:** Many word ablations have positive
-  local probability deltas relative to the baseline. This describes the
-  direction of the measured changes and does not by itself indicate
-  improved or worsened predictive performance.
+- **Predominantly zero shifts:** Many word ablations’ local probability
+  deltas relative to the baseline.
 
 - **Variation across categories:** The distributions of local
   probability changes vary across prompt categories, suggesting
-  category-specific response patterns in these data. This does not by
-  itself quantify predictive accuracy.
+  category-specific response patterns in these data.
 
 - **Variation in spread:** Some categories have wider distributions and
-  longer tails of local probability changes. These plots alone cannot
-  establish that the prompt categories suppress confidence in spatial
-  mapping.
+  longer tails of local probability changes.
 
   # Conclusions
 

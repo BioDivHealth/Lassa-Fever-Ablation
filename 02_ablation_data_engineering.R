@@ -12,7 +12,7 @@ library(tools)
 library(scales) 
 library(stringr)
 library(terra)
-source("functions.R") # Loads custom functions
+source("functions.R") # Loads custom function
 
 # ==============================================================================
 # 2. GLOBAL PARAMETERS & CONFIGURATION
@@ -237,7 +237,7 @@ master_synthesis <- categorised_data %>%
   inner_join(hotspot_failures, by = "ablation_target") %>%
   arrange(desc(mean_spatial_delta), worst_local_drop)
 
-# Check that it matched ~579 rows and min cosine is ~0.793:
+# Check that it matched ~579 rows and min cosine:
 print(paste("Rows matched:", nrow(master_synthesis)))
 print(summary(master_synthesis$cosine_similarity))
 
