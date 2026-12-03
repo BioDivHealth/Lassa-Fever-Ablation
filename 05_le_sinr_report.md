@@ -919,7 +919,7 @@ print(p_boxplot)
 ![](05_le_sinr_report_files/figure-commonmark/unnamed-chunk-19-1.png)
 
 - **Predominantly zero shifts:** Many word ablations’ local probability
-  deltas relative to the baseline.
+  deltas median value lies at zero with extreme values shown on both sides of probability delta shifts.
 
 - **Variation across categories:** The distributions of local
   probability changes vary across prompt categories, suggesting
