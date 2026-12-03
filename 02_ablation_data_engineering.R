@@ -12,7 +12,7 @@ library(tools)
 library(scales) 
 library(stringr)
 library(terra)
-source("functions.R") # Loads custom functions
+source("functions.R") # Loads custom function
 
 # ==============================================================================
 # 2. GLOBAL PARAMETERS & CONFIGURATION
@@ -35,11 +35,25 @@ master_tif_list <- c(
   list.files(path = "outputs2", pattern = "\\.tif$", full.names = TRUE)
 )
 
-# Identify the single baseline file from the master list
-baseline_path <- master_tif_list[
-  str_detect(master_tif_list, "FULL_PROMPT") & 
-    str_detect(master_tif_list, "baseline")
+# Identify the Base Text baseline used for baseline performance metrics
+base_text_path <- master_tif_list[
+  str_detect(basename(master_tif_list), "^mastomys_baseline_FULL_PROMPT\\.tif$")
 ]
+if (length(base_text_path) != 1L) {
+  stop("Expected exactly one mastomys_baseline_FULL_PROMPT.tif raster.")
+}
+
+# Index the category-matched full-prompt maps used for ablation deltas
+full_prompt_paths <- master_tif_list[
+  str_detect(basename(master_tif_list), "_FULL_PROMPT\\.tif$")
+]
+full_prompt_categories <- basename(full_prompt_paths) %>%
+  str_remove("^mastomys_") %>%
+  str_remove("_FULL_PROMPT\\.tif$")
+if (anyDuplicated(full_prompt_categories)) {
+  stop("Found duplicate category full-prompt raster names.")
+}
+names(full_prompt_paths) <- full_prompt_categories
 
 # Load all GeoTIFFs into a virtual stack for global extraction
 raster_stack <- rast(master_tif_list) 
@@ -129,18 +143,36 @@ write_csv(categorised_data, file.path(RESULTS_DIR, "categorised_data.csv"))
 # 6. LOCAL HOTSPOT EXTRACTION (ArHa Points)
 arha_points <- vect(arha_data, geom = c("Longitude", "Latitude"), crs = "EPSG:4326")
 
-# Load the unablated baseline map and project coordinates
-baseline_raster <- rast(baseline_path)
-arha_points <- project(arha_points, crs(baseline_raster))
+# Load the Base Text map to project coordinates and preserve baseline predictions
+base_text_raster <- rast(base_text_path)
+arha_points <- project(arha_points, crs(base_text_raster))
 
-# Extract the baseline probabilities once
-baseline_extracted <- terra::extract(baseline_raster, arha_points)
-arha_data$baseline_probability <- baseline_extracted[, 2]
+# Extract Base Text probabilities once for baseline performance metrics
+base_text_extracted <- terra::extract(base_text_raster, arha_points)
+arha_data$baseline_probability <- base_text_extracted[, 2]
 
-# Remove the baseline file from the batch list
-ablated_tifs_only <- master_tif_list[master_tif_list != baseline_path]
+# Extract each category's full-prompt probabilities at the same ArHa records
+category_full_prompt_probabilities <- lapply(full_prompt_paths, function(path) {
+  category_raster <- rast(path)
+  terra::extract(category_raster, arha_points)[, 2]
+})
 
-# Batch process all ablated maps
+# Process only actual ablation rasters, not full-prompt reference rasters
+ablated_tifs_only <- master_tif_list[
+  str_detect(basename(master_tif_list), "_dropped_")
+]
+ablated_categories <- basename(ablated_tifs_only) %>%
+  str_remove("^mastomys_") %>%
+  str_remove("_dropped_.*$")
+missing_categories <- setdiff(unique(ablated_categories), names(full_prompt_paths))
+if (length(missing_categories) > 0) {
+  stop(
+    "Missing category full-prompt raster(s) for: ",
+    paste(missing_categories, collapse = ", ")
+  )
+}
+
+# Batch process ablated maps against their category-matched full prompts
 
 # Run the loop: Extract probabilities for every file and bind them into one huge dataset
 all_extracted_results <- purrr::map_dfr(ablated_tifs_only, function(current_file) {
@@ -151,12 +183,17 @@ all_extracted_results <- purrr::map_dfr(ablated_tifs_only, function(current_file
   
   # Clean up the file name to just get the ablated target string
   clean_target_name <- file_path_sans_ext(basename(current_file))
+  category_name <- clean_target_name %>%
+    str_remove("^mastomys_") %>%
+    str_remove("_dropped_.*$")
+  category_full_prompt_extracted <- category_full_prompt_probabilities[[category_name]]
   
   # Calculate local deltas and attach the target name
   temp_results <- arha_data %>%
     mutate(
       ablated_probability = ablated_extracted[, 2],
-      local_spatial_delta = ablated_probability - baseline_probability,
+      category_full_prompt_probability = category_full_prompt_extracted,
+      local_spatial_delta = ablated_probability - category_full_prompt_probability,
       ablation_target = clean_target_name
     )
   
@@ -200,7 +237,7 @@ master_synthesis <- categorised_data %>%
   inner_join(hotspot_failures, by = "ablation_target") %>%
   arrange(desc(mean_spatial_delta), worst_local_drop)
 
-# Check that it matched ~579 rows and min cosine is ~0.793:
+# Check that it matched ~579 rows and min cosine:
 print(paste("Rows matched:", nrow(master_synthesis)))
 print(summary(master_synthesis$cosine_similarity))
 

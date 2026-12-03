@@ -209,6 +209,10 @@ For each GeoTIFF, the workflow:
 
 The global random locations and the ArHa trapping records are separate sets. The current ArHa export contains 161 trapping records from 110 host records at 83 coordinates; multiple records or host records can share a coordinate. The script uses the same random locations across all rasters for the global comparison, and the same ArHa trapping records for the local comparison. Reusing records makes prediction differences attributable to prompt ablation rather than to differences in sampling.
 
+For local ablation effects, each ablated raster is compared with the unablated `FULL_PROMPT` raster from the same prompt category at the same ArHa records. Base Text probabilities are retained separately for the baseline performance calculations. The local-delta, summary, synthesis, and downstream visualization files must be regenerated after changing this pairing.
+
+Single-word ROC-AUC changes in the visualization workflow are also calculated relative to the full prompt from the same category, rather than to one global Base Text AUC.
+
 ## 9. Step 2: Exploratory Embedding Analysis — PCA & UMAP (`03_exploratory_data_analysis.qmd`)
 
 The complete rendered workflow, including code, results, and plots, is available in the committed [exploratory analysis report](./03_exploratory_data_analysis.md). To rerun the analysis, open `03_exploratory_data_analysis.qmd` in RStudio and click **Render**.
